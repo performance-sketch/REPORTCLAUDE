@@ -327,7 +327,7 @@ def buscar_meta_diario(dias=90):
             "until": hoje.strftime("%Y-%m-%d"),
         }),
         "time_increment": 1,
-        "limit": 200,
+        "limit": 500,
     })
     dados = _paginar(resp)
     por_dia = {d.get("date_start", ""): d for d in dados}
@@ -3981,8 +3981,10 @@ def main():
         campanhas = buscar_meta_campanhas("last_30d")
         print(f"       {len(campanhas)} campanhas")
 
-        print("[ 3/8 ] Meta Ads — diario conta 90d...")
-        diario = buscar_meta_diario(90)
+        # histórico diário desde 01/01/2025 (mesmo início dos bookings do Rezdy) para as visões semanal/mensal
+        _dias_hist = (datetime.now().date() - datetime(2025, 1, 1).date()).days + 1
+        print(f"[ 3/8 ] Meta Ads — diario conta {_dias_hist}d (desde 01/01/2025)...")
+        diario = buscar_meta_diario(_dias_hist)
         print(f"       {len(diario)} dias")
 
         print("[ 4/8 ] Meta Ads — diário por campanha 90d...")
