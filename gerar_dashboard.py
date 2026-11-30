@@ -1148,7 +1148,7 @@ def gerar_html(meta, rezdy_dados, camps_diario, criativos, atualizado_em, organi
 
   <!-- Charts row 1 -->
   <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-    <div class="card"><div style="font-weight:600;font-size:.9rem;margin-bottom:16px">Gasto & Cliques Diários</div><canvas id="chartMetaDiario" height="200"></canvas></div>
+    <div class="card"><div class="flex items-center justify-between mb-4 flex-wrap gap-2"><div style="font-weight:600;font-size:.9rem" class="meta-view-title">Gasto & Cliques Diários</div><div class="flex gap-1"><button onclick="setMetaView('dia')" class="tab-btn active meta-view-btn meta-view-btn-dia" style="padding:3px 10px;font-size:.72rem">Dia</button><button onclick="setMetaView('semana')" class="tab-btn meta-view-btn meta-view-btn-semana" style="padding:3px 10px;font-size:.72rem">Semana</button><button onclick="setMetaView('mes')" class="tab-btn meta-view-btn meta-view-btn-mes" style="padding:3px 10px;font-size:.72rem">Mês</button></div></div><canvas id="chartMetaDiario" height="200"></canvas></div>
     <div class="card"><div style="font-weight:600;font-size:.9rem;margin-bottom:16px">Bookings Dia &amp; Fulfilments Dia</div><canvas id="chartRezdyDiario" height="200"></canvas></div>
   </div>
 
@@ -1207,7 +1207,7 @@ def gerar_html(meta, rezdy_dados, camps_diario, criativos, atualizado_em, organi
   <!-- Gráfico diário + Campanhas lado a lado -->
   <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
     <div class="card">
-      <div style="font-weight:600;font-size:.9rem;margin-bottom:16px">Gasto & Cliques Diários</div>
+      <div class="flex items-center justify-between mb-4 flex-wrap gap-2"><div style="font-weight:600;font-size:.9rem" class="meta-view-title">Gasto & Cliques Diários</div><div class="flex gap-1"><button onclick="setMetaView('dia')" class="tab-btn active meta-view-btn meta-view-btn-dia" style="padding:3px 10px;font-size:.72rem">Dia</button><button onclick="setMetaView('semana')" class="tab-btn meta-view-btn meta-view-btn-semana" style="padding:3px 10px;font-size:.72rem">Semana</button><button onclick="setMetaView('mes')" class="tab-btn meta-view-btn meta-view-btn-mes" style="padding:3px 10px;font-size:.72rem">Mês</button></div></div>
       <canvas id="chartMetaDiario2" height="260"></canvas>
     </div>
     <div class="card">
@@ -2012,8 +2012,43 @@ function updateChart(id, labels, datasetsData) {{
 }}
 
 // ─── Chart builders ───────────────────────────────────────────────────────────
-function buildMetaDiario(canvasId, mDays) {{
-  const labels = mDays.map(d => fAxis(d.data));
+let _metaView = 'dia';
+let _metaDays = [];
+
+function aggregateMetaDays(mDays, view) {{
+  if (view === 'dia') return mDays;
+  const agg = {{}};
+  for (const d of mDays) {{
+    let key;
+    if (view === 'semana') {{
+      const dt = new Date(d.data + 'T12:00:00');
+      dt.setDate(dt.getDate() - dt.getDay());
+      key = dt.toISOString().slice(0,10);
+    }} else {{
+      key = d.data.slice(0,7);
+    }}
+    if (!agg[key]) agg[key] = {{data:key, gasto:0, cliques:0}};
+    agg[key].gasto   += (d.gasto||0);
+    agg[key].cliques += (d.cliques||0);
+  }}
+  return Object.values(agg).sort((a,b)=>a.data.localeCompare(b.data))
+    .map(d => ({{...d, gasto: Math.round(d.gasto*100)/100}}));
+}}
+
+function setMetaView(view) {{
+  _metaView = view;
+  document.querySelectorAll('.meta-view-btn').forEach(btn => {{
+    btn.classList.toggle('active', btn.classList.contains('meta-view-btn-' + view));
+  }});
+  const t = {{dia:'Diários', semana:'Semanais', mes:'Mensais'}}[view];
+  document.querySelectorAll('.meta-view-title').forEach(el => el.textContent = 'Gasto & Cliques ' + t);
+  buildMetaDiario('chartMetaDiario',  _metaDays);
+  buildMetaDiario('chartMetaDiario2', _metaDays);
+}}
+
+function buildMetaDiario(canvasId, mDaysRaw) {{
+  const mDays = aggregateMetaDays(mDaysRaw, _metaView);
+  const labels = mDays.map(d => _metaView === 'mes' ? d.data : (_metaView === 'semana' ? 'Sem ' + fAxis(d.data) : fAxis(d.data)));
   makeChart(canvasId, {{
     type: 'bar',
     data: {{
@@ -2396,6 +2431,7 @@ function applyDateRange(from, to) {{
   setText('rk-fulfilments', rFulfilments);
 
   // ── Update charts ──
+  _metaDays = mDays;
   buildMetaDiario('chartMetaDiario', mDays);
   buildMetaDiario('chartMetaDiario2', mDays);
   _rezdyDays = rDays;
