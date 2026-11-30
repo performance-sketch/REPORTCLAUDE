@@ -2133,8 +2133,10 @@ function buildRezdyDiario(canvasId, rDays) {{
     if (_rezdyView === 'mes') return date.slice(0,7);
     return date;
   }};
-  const from = rDays.length ? rDays[0].data : '';
-  const to   = rDays.length ? rDays[rDays.length-1].data : '';
+  // usa as datas diárias reais (no semanal/mensal rDays traz chaves agregadas, ex.: '2026-11')
+  const _raw = (_rezdyDays && _rezdyDays.length) ? _rezdyDays : rDays;
+  const from = _raw.length ? _raw[0].data : '';
+  const to   = _raw.length ? _raw[_raw.length-1].data : '';
   const fulfMap = {{}};
   for (const b of BOOKINGS) {{
     if (b.t && b.t >= from && b.t <= to) {{
