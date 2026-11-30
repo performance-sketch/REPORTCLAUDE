@@ -2453,8 +2453,8 @@ function buildInvBookings(from, to) {{
       ? ' A relação fica mais forte com atraso de um(a) ' + unid + ' (' + fr(rLag) + '), o que sugere que parte das reservas acontece depois de ver o anúncio.'
       : '';
     const poucos = idx.length < 8 ? ' <b>Atenção:</b> com só ' + idx.length + ' pontos o número é instável; amplie o período (ex.: 90 dias) ou use a visão diária.' : '';
-    const fora = nInc ? ' (' + nInc + ' ' + (view === 'semana' ? 'semana(s) incompleta(s)' : 'mês(es) incompleto(s)') + ' fora do cálculo' : '';
-    leitura = 'No período, a correlação entre gasto e bookings online é <b>' + _forcaCorr(rOn) + '</b> (' + fr(rOn) + ', em ' + idx.length + ' pontos' + (fora ? ';' + fora.slice(1, -1) : '') + ').' + atraso + poucos +
+    const fora = nInc ? nInc + ' ' + (view === 'semana' ? 'semana(s) incompleta(s)' : 'mês(es) incompleto(s)') + ' fora do cálculo' : '';
+    leitura = 'No período, a correlação entre gasto e bookings online é <b>' + _forcaCorr(rOn) + '</b> (' + fr(rOn) + ', em ' + idx.length + ' pontos' + (fora ? '; ' + fora : '') + ').' + atraso + poucos +
       ' <span style="opacity:.75">Correlação mostra se os dois sobem e descem juntos, mas não prova causa: sazonalidade, feriados e clima também mexem nos bookings. A partir de 0,4 já vale olhar com atenção.</span>';
   }}
   setHtml('inv-leitura', leitura);
