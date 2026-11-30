@@ -2386,8 +2386,8 @@ function buildInvBookings(from, to) {{
     return date.slice(0,7);
   }};
   const agg = {{}};
-  const get = k => (agg[k] = agg[k] || {{gasto:0, online:0, total:0}});
-  for (const d of metaDias) get(bucket(d.data)).gasto += (d.gasto||0);
+  const get = k => (agg[k] = agg[k] || {{gasto:0, online:0, total:0, dias:0}});
+  for (const d of metaDias) {{ const o = get(bucket(d.data)); o.gasto += (d.gasto||0); o.dias++; }}
   for (const b of BOOKINGS) {{
     if (b.s !== 'CONFIRMED' || !b.d || b.d < mFrom || b.d > mTo) continue;
     const o = get(bucket(b.d));
@@ -2427,9 +2427,14 @@ function buildInvBookings(from, to) {{
   // Estatísticas
   const soma = a => a.reduce((x,y)=>x+y,0);
   const sG = soma(gasto), sO = soma(online), sT = soma(total);
-  const rOn  = _pearson(gasto, online);
-  const rTot = _pearson(gasto, total);
-  const rLag = gasto.length > 4 ? _pearson(gasto.slice(0,-1), online.slice(1)) : null;
+  // só períodos completos entram na correlação (semana/mês cortados distorcem)
+  const diasNoBucket = k => view === 'dia' ? 1 : view === 'semana' ? 7 : new Date(+k.slice(0,4), +k.slice(5,7), 0).getDate();
+  const idx = keys.map((k,i)=>i).filter(i => agg[keys[i]].dias >= diasNoBucket(keys[i]));
+  const nInc = keys.length - idx.length;
+  const cg = idx.map(i=>gasto[i]), co = idx.map(i=>online[i]), ct = idx.map(i=>total[i]);
+  const rOn  = _pearson(cg, co);
+  const rTot = _pearson(cg, ct);
+  const rLag = cg.length > 4 ? _pearson(cg.slice(0,-1), co.slice(1)) : null;
   const unid = {{dia:'dia', semana:'semana', mes:'mês'}}[view];
   const fr = r => r === null ? '—' : r.toFixed(2).replace('.', ',');
   const card = (lab, val, sub, cor) => '<div style="background:var(--surface2);border-radius:10px;padding:10px 12px"><div class="kpi-label">' + lab + '</div><div style="font-size:1.15rem;font-weight:700;color:' + (cor||'var(--text)') + '">' + val + '</div><div style="font-size:.7rem;color:var(--sub)">' + sub + '</div></div>';
@@ -2442,12 +2447,14 @@ function buildInvBookings(from, to) {{
 
   let leitura;
   if (rOn === null) {{
-    leitura = 'Poucos pontos para medir a relação. Use um período maior ou a visão diária.';
+    leitura = 'Poucos períodos completos para medir a relação' + (view !== 'dia' ? ' (semanas/meses cortados pelo filtro de datas não entram no cálculo)' : '') + '. Use um período maior ou a visão diária.';
   }} else {{
     const atraso = (rLag !== null && rLag > rOn + .1)
       ? ' A relação fica mais forte com atraso de um(a) ' + unid + ' (' + fr(rLag) + '), o que sugere que parte das reservas acontece depois de ver o anúncio.'
       : '';
-    leitura = 'No período, a correlação entre gasto e bookings online é <b>' + _forcaCorr(rOn) + '</b> (' + fr(rOn) + ', em ' + keys.length + ' pontos).' + atraso +
+    const poucos = idx.length < 8 ? ' <b>Atenção:</b> com só ' + idx.length + ' pontos o número é instável; amplie o período (ex.: 90 dias) ou use a visão diária.' : '';
+    const fora = nInc ? ' (' + nInc + ' ' + (view === 'semana' ? 'semana(s)' : 'mês(es)') + ' incompleto(s) ficou(aram) fora do cálculo)' : '';
+    leitura = 'No período, a correlação entre gasto e bookings online é <b>' + _forcaCorr(rOn) + '</b> (' + fr(rOn) + ', em ' + idx.length + ' pontos' + fora + ').' + atraso + poucos +
       ' <span style="opacity:.75">Correlação mostra se os dois sobem e descem juntos, mas não prova causa: sazonalidade, feriados e clima também mexem nos bookings. A partir de 0,4 já vale olhar com atenção.</span>';
   }}
   setHtml('inv-leitura', leitura);
