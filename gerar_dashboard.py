@@ -912,7 +912,7 @@ def processar_rezdy(reservas, dias=None):
 
 
 # ─── HTML ─────────────────────────────────────────────────────────────────────
-def gerar_html(meta, rezdy_dados, camps_diario, criativos, atualizado_em, organico_fb=None, organico_ig=None, cupom_meta=None, ig_dados=None):
+def gerar_html(meta, rezdy_dados, camps_diario, criativos, atualizado_em, organico_fb=None, organico_ig=None, cupom_meta=None, ig_dados=None, falhas_meta=None):
     d30 = meta["d30"]
     rz  = rezdy_dados
 
@@ -944,6 +944,9 @@ def gerar_html(meta, rezdy_dados, camps_diario, criativos, atualizado_em, organi
 
     # ── Card CUPONS: cruzamento Meta spend × Rezdy receita ────────────────────
     _cupom_meta = cupom_meta or {}
+    aviso_meta_html = (
+        f'<div style="color:var(--amber);font-size:.7rem">Meta fora do ar na última coleta; dados anteriores em: {", ".join(falhas_meta)}</div>'
+        if falhas_meta else "")
     _rezdy_receita = {c["cupom"]: c["receita"] for c in rz.get("cupom_resumo", [])}
     _rezdy_usos    = {c["cupom"]: c["usos"]    for c in rz.get("cupom_resumo", [])}
     _grupos_cupom = ["CARIOQUINHA", "VOABRASIL"]
@@ -1082,7 +1085,7 @@ def gerar_html(meta, rezdy_dados, camps_diario, criativos, atualizado_em, organi
     </div>
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
       <div style="font-size:.75rem;color:var(--sub)">
-        <span style="color:var(--green)">●</span> Gerado em <strong style="color:var(--text)">{atualizado_em}</strong>
+        <span style="color:var(--green)">●</span> Gerado em <strong style="color:var(--text)">{atualizado_em}</strong>{aviso_meta_html}
       </div>
       <div style="position:relative">
         <button id="refresh-btn" onclick="toggleRefreshMenu(event)" style="background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:6px 12px;font-size:.75rem;cursor:pointer;display:flex;align-items:center;gap:6px">
@@ -3960,6 +3963,31 @@ def _extrair_meta_do_html():
         return None, None, None
 
 
+def _extrair_cupom_do_html():
+    """Lê do index.html existente o valor investido nos cards de cupom (fallback)."""
+    with open(ARQUIVO_HTML, encoding="utf-8") as f:
+        src = f.read()
+    valores = {}
+    for nome in ("CARIOQUINHA", "VOABRASIL"):
+        m = re.search(rf'>{nome}</div>.*?Investido Meta</div>\s*<div[^>]*>([^<]*)</div>', src, re.S)
+        num = re.sub(r"[^\d,]", "", m.group(1)).replace(",", ".") if m else ""
+        valores[nome] = float(num) if num else 0.0
+    return valores
+
+
+def _meta_ou_anterior(rotulo, buscar, anterior, falhas):
+    """Busca um bloco da Meta; se a API falhar, mantém o último valor publicado para não travar o Rezdy."""
+    try:
+        return buscar()
+    except Exception as e:
+        valor = anterior()
+        if not valor:
+            raise
+        falhas.append(rotulo)
+        print(f"       AVISO Meta ({rotulo}): {type(e).__name__} — mantendo os últimos dados publicados")
+        return valor
+
+
 def main():
     import sys
     rezdy_only = "--rezdy-only" in sys.argv
@@ -3967,6 +3995,7 @@ def main():
     print(f"\n=== Vertical Rio Dashboard — {agora} ===\n")
 
     cupom_meta = {}
+    falhas_meta = []
     if rezdy_only:
         print("[META ] Modo --rezdy-only: reutilizando dados Meta do HTML atual...")
         meta, camps_diario, criativos = _extrair_meta_do_html()
@@ -3975,33 +4004,35 @@ def main():
             sys.exit(1)
         print(f"       Meta carregado do HTML existente.")
     else:
+        ant_meta, ant_camps, ant_criativos = _extrair_meta_do_html()
+        ant_meta, ant_criativos = ant_meta or {}, ant_criativos or {}
+
         print("[ 1/8 ] Meta Ads — resumo 30d (API)...")
-        d30 = buscar_meta_periodo("last_30d")
+        d30 = _meta_ou_anterior("resumo 30d", lambda: buscar_meta_periodo("last_30d"), lambda: ant_meta.get("d30"), falhas_meta)
         print(f"       Gasto R${d30['gasto']:,.2f} | CTR {d30['ctr']}% | Conv.Inic. {d30['conversas']}")
 
         print("[ 2/8 ] Meta Ads — campanhas 30d...")
-        campanhas = buscar_meta_campanhas("last_30d")
+        campanhas = _meta_ou_anterior("campanhas", lambda: buscar_meta_campanhas("last_30d"), lambda: ant_meta.get("campanhas"), falhas_meta)
         print(f"       {len(campanhas)} campanhas")
 
         # histórico diário desde 01/01/2025 (mesmo início dos bookings do Rezdy) para as visões semanal/mensal
         _dias_hist = (datetime.now().date() - datetime(2025, 1, 1).date()).days + 1
         print(f"[ 3/8 ] Meta Ads — diario conta {_dias_hist}d (desde 01/01/2025)...")
-        diario = buscar_meta_diario(_dias_hist)
+        diario = _meta_ou_anterior("gasto diário", lambda: buscar_meta_diario(_dias_hist), lambda: ant_meta.get("diario"), falhas_meta)
         print(f"       {len(diario)} dias")
 
         print("[ 4/8 ] Meta Ads — diário por campanha 90d...")
-        camps_diario = buscar_meta_diario_campanhas(90)
+        camps_diario = _meta_ou_anterior("diário por campanha", lambda: buscar_meta_diario_campanhas(90), lambda: ant_camps, falhas_meta)
         print(f"       {len(camps_diario)} campanhas × 90d")
 
         print("[ 5/8 ] Meta Ads — criativos 4 períodos (7d/14d/30d/90d)...")
-        criativos_d7  = buscar_meta_criativos("last_7d")
-        criativos_d14 = buscar_meta_criativos("last_14d")
-        criativos_d30 = buscar_meta_criativos("last_30d")
-        criativos_d90 = buscar_meta_criativos("last_90d")
-        criativos = {"d7": criativos_d7, "d14": criativos_d14, "d30": criativos_d30, "d90": criativos_d90}
-        print(f"       {len(criativos_d30)} criativos ativos (30d)")
+        criativos = {}
+        for n in (7, 14, 30, 90):
+            criativos[f"d{n}"] = _meta_ou_anterior(
+                f"criativos {n}d", lambda: buscar_meta_criativos(f"last_{n}d"), lambda: ant_criativos.get(f"d{n}"), falhas_meta)
+        print(f"       {len(criativos['d30'])} criativos ativos (30d)")
 
-        cupom_meta = buscar_meta_adsets_cupom("last_30d")
+        cupom_meta = _meta_ou_anterior("cupons", lambda: buscar_meta_adsets_cupom("last_30d"), _extrair_cupom_do_html, falhas_meta)
         print(f"       Cupons Meta: carioquinha R${cupom_meta.get('CARIOQUINHA',0):,.2f} | voabrasil R${cupom_meta.get('VOABRASIL',0):,.2f}")
 
         meta = {"d30": d30, "campanhas": campanhas, "diario": diario}
@@ -4066,7 +4097,7 @@ def main():
     data_min = rezdy_dados["por_dia"][0]["data"] if rezdy_dados["por_dia"] else "?"
     print(f"       {data_min} a hoje: {rezdy_dados['confirmadas']} conf | R${rezdy_dados['receita']:,.2f} | {len(rezdy_dados['todos_bookings'])} bookings")
 
-    html = gerar_html(meta, rezdy_dados, camps_diario, criativos, agora, organico_fb, organico_ig, cupom_meta, ig_dados)
+    html = gerar_html(meta, rezdy_dados, camps_diario, criativos, agora, organico_fb, organico_ig, cupom_meta, ig_dados, falhas_meta)
 
     with open(ARQUIVO_HTML, "w", encoding="utf-8") as f:
         f.write(html)
