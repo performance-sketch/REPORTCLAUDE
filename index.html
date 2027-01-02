@@ -435,6 +435,26 @@
     </div>
   </div>
 
+  <!-- Mapa de calor por dia: dias com maior procura -->
+  <div class="card mb-5">
+    <div class="flex items-center justify-between mb-4 flex-wrap gap-2">
+      <div style="font-weight:600;font-size:.9rem">🔥 Dias com Maior Procura</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <span class="badge badge-gray" id="hdia-periodo"></span>
+        <div style="display:flex;gap:4px">
+          <button onclick="setHdiaVisao('t')" id="hdia-btn-t" class="tab-btn active" style="padding:3px 10px;font-size:.72rem">Dia do voo</button>
+          <button onclick="setHdiaVisao('d')" id="hdia-btn-d" class="tab-btn"        style="padding:3px 10px;font-size:.72rem">Dia da reserva</button>
+        </div>
+        <div style="display:flex;gap:4px">
+          <button onclick="setHdiaMetrica('bk')"  id="hdia-btn-bk"  class="tab-btn active" style="padding:3px 10px;font-size:.72rem">Bookings</button>
+          <button onclick="setHdiaMetrica('pax')" id="hdia-btn-pax" class="tab-btn"        style="padding:3px 10px;font-size:.72rem">PAX</button>
+        </div>
+        <button id="hdia-toggle" onclick="toggleCard('hdia-body','hdia-toggle')" style="background:var(--surface2);border:1px solid var(--border);color:var(--sub);border-radius:6px;padding:4px 12px;font-size:.75rem;cursor:pointer">▲ Minimizar</button>
+      </div>
+    </div>
+    <div id="hdia-body"><div id="hdia-container"></div></div>
+  </div>
+
   <!-- Público: Top Países -->
   <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
     <div class="card">
@@ -948,7 +968,7 @@ document.addEventListener('click', (ev) => {
 let _igInited = false;
 function switchTab(tab, btn) {
   document.querySelectorAll('.tab-content').forEach(el => el.style.display = 'none');
-  document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.tab-btn[onclick^="switchTab"]').forEach(el => el.classList.remove('active'));
   document.getElementById('tab-' + tab).style.display = 'block';
   if (btn) btn.classList.add('active');
   if (tab === 'organico' && !_igInited) { initInstagram(); _igInited = true; }
@@ -1519,6 +1539,7 @@ function buildInvBookings(from, to) {
 function applyDateRange(from, to) {
   currentFrom = from; currentTo = to;
   renderHeatmap(from, to);
+  renderHeatmapDia(from, to);
 
   // ── Período atual ──
   const mDays  = META_DATA.diario.filter(d => d.data >= from && d.data <= to);
@@ -2486,6 +2507,125 @@ function renderHeatmap(from, to) {
   }
   tbl += '</tbody></table>';
   if (el) el.innerHTML = tbl;
+}
+
+// ─── Mapa de calor por dia (dias com maior procura) ──────────────────────────
+let _hdiaVisao = 't', _hdiaMetrica = 'bk', _hdiaSel = null;
+function setHdiaVisao(v) {
+  _hdiaVisao = v; _hdiaSel = null;
+  ['t','d'].forEach(x => document.getElementById('hdia-btn-' + x).classList.toggle('active', x === v));
+  renderHeatmapDia();
+}
+function setHdiaMetrica(m) {
+  _hdiaMetrica = m;
+  ['bk','pax'].forEach(x => document.getElementById('hdia-btn-' + x).classList.toggle('active', x === m));
+  renderHeatmapDia();
+}
+function selHdia(dia) { _hdiaSel = _hdiaSel === dia ? null : dia; renderHeatmapDia(); }
+
+function renderHeatmapDia(from, to) {
+  from = from || currentFrom; to = to || currentTo;
+  const el = document.getElementById('hdia-container');
+  if (!el) return;
+  const MES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const SEM = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+  const voo = _hdiaVisao === 't', pax = _hdiaMetrica === 'pax';
+  const esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
+  const peso = b => pax ? (b.px || 1) : 1;
+  const unid = n => n + ' ' + (pax ? 'PAX' : (n === 1 ? 'reserva' : 'reservas'));
+  const dt = s => new Date(+s.slice(0,4), +s.slice(5,7) - 1, +s.slice(8,10));
+  const curto = s => s.slice(8,10) + '/' + s.slice(5,7) + '/' + s.slice(2,4);
+  const lbl = document.getElementById('hdia-periodo');
+  if (lbl) lbl.textContent = 'reservas feitas de ' + curto(from) + ' a ' + curto(to);
+
+  // Mesmo critério do mapa mensal: CONFIRMED criadas dentro do período do calendário
+  const bks = BOOKINGS.filter(b => b.s === 'CONFIRMED' && b.d && b.t && b.d >= from && b.d <= to);
+  if (!bks.length) {
+    el.innerHTML = '<div style="padding:16px;color:#94a3b8;font-size:.8rem">Nenhuma reserva confirmada no período selecionado.</div>';
+    return;
+  }
+  const dias = {}, sem = [0,0,0,0,0,0,0];
+  let total = 0;
+  for (const b of bks) {
+    const k = b[_hdiaVisao], n = peso(b);
+    dias[k] = (dias[k] || 0) + n;
+    sem[dt(k).getDay()] += n;
+    total += n;
+  }
+  if (_hdiaSel && !dias[_hdiaSel]) _hdiaSel = null;
+  const maxDia = Math.max(...Object.values(dias)), maxSem = Math.max(...sem);
+  // Raiz quadrada: um pico (ex.: Réveillon) não apaga a diferença entre os demais dias
+  const cor = (v, max) => {
+    if (!v) return 'background:#1e293b;color:#64748b';
+    const t = Math.sqrt(v / max);
+    return 'background:rgb(' + Math.round(30 + t*79) + ',' + Math.round(41 + t*60) + ',' + Math.round(99 + t*156) + ');color:' + (t > .5 ? '#fff' : '#c4b5fd');
+  };
+  const titulo = s => '<div style="font-size:.75rem;color:#94a3b8;font-weight:600;margin-bottom:8px">' + s + '</div>';
+
+  // Ranking
+  const top = Object.entries(dias).sort((a,b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 10);
+  let html = titulo('Top ' + top.length + (voo ? ' dias de voo mais procurados' : ' dias com mais reservas feitas') + ' (clique para ver detalhes)');
+  html += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:6px;margin-bottom:16px">';
+  top.forEach(([k, v], i) => {
+    html += '<button onclick="selHdia(\'' + k + '\')" style="' + cor(v, maxDia) + ';border:0;outline:' + (_hdiaSel === k ? '2px solid #fbbf24' : 'none') + ';border-radius:6px;padding:8px 10px;text-align:left;cursor:pointer">'
+      + '<div style="font-size:.7rem">' + (i+1) + 'º · ' + SEM[dt(k).getDay()] + ' ' + curto(k) + '</div>'
+      + '<div style="font-size:.9rem;font-weight:700">' + unid(v) + '</div></button>';
+  });
+  html += '</div>';
+
+  // Detalhe do dia clicado
+  if (_hdiaSel) {
+    const doDia = bks.filter(b => b[_hdiaVisao] === _hdiaSel);
+    const topDe = f => {
+      const c = {};
+      doDia.forEach(b => { const k = f(b); c[k] = (c[k] || 0) + peso(b); });
+      return Object.entries(c).sort((a,b) => b[1] - a[1]).slice(0, 5);
+    };
+    const lista = (t, arr) => '<div>' + titulo(t) + arr.map(([k, v]) =>
+      '<div style="display:flex;justify-content:space-between;gap:12px;font-size:.75rem;padding:2px 0;color:#e2e8f0"><span>' + esc(k) + '</span><b>' + v + '</b></div>').join('') + '</div>';
+    const px = doDia.reduce((s,b) => s + (b.px || 1), 0), rec = doDia.reduce((s,b) => s + (b.v || 0), 0);
+    const ant = doDia.map(b => Math.max(0, Math.round((dt(b.t) - dt(b.d)) / 864e5))).sort((a,b) => a - b);
+    const meio = ant.length >> 1, med = ant.length % 2 ? ant[meio] : (ant[meio-1] + ant[meio]) / 2;
+    html += '<div style="border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:16px">'
+      + '<div style="font-size:.82rem;font-weight:600;margin-bottom:10px">' + (voo ? 'Voos de ' : 'Reservas feitas em ') + SEM[dt(_hdiaSel).getDay()] + ' ' + curto(_hdiaSel)
+      + ': ' + doDia.length + (doDia.length === 1 ? ' reserva' : ' reservas') + ' · ' + px + ' PAX · R$ ' + Math.round(rec).toLocaleString('pt-BR')
+      + ' · antecedência mediana de ' + String(med).replace('.', ',') + (med === 1 ? ' dia' : ' dias') + '</div>'
+      + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:20px">'
+      + lista(voo ? 'Quando reservaram' : 'Para quais dias reservaram', topDe(b => { const k = voo ? b.d : b.t; return SEM[dt(k).getDay()] + ' ' + curto(k); }))
+      + lista('Produtos', topDe(b => b.p || '-')) + '</div></div>';
+  }
+
+  // Dia da semana
+  html += titulo('Por dia da semana');
+  html += '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-bottom:16px">';
+  [1,2,3,4,5,6,0].forEach(i => {
+    html += '<div title="' + unid(sem[i]) + '" style="' + cor(sem[i], maxSem) + ';border-radius:6px;padding:6px 2px;text-align:center"><div style="font-size:.68rem">' + SEM[i]
+      + '</div><div style="font-weight:700;font-size:.85rem">' + sem[i] + '</div><div style="font-size:.65rem">' + Math.round(sem[i] / total * 100) + '%</div></div>';
+  });
+  html += '</div>';
+
+  // Calendários mensais (semana começa na segunda)
+  const meses = {};
+  for (const k in dias) meses[k.slice(0,7)] = (meses[k.slice(0,7)] || 0) + dias[k];
+  html += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px">';
+  for (const ym of Object.keys(meses).sort()) {
+    const a = +ym.slice(0,4), m = +ym.slice(5,7), nd = new Date(a, m, 0).getDate();
+    html += '<div><div style="display:flex;justify-content:space-between;font-size:.78rem;margin-bottom:6px"><b>' + MES[m-1] + '/' + ym.slice(2,4) + '</b><span style="color:#94a3b8">' + unid(meses[ym]) + '</span></div>'
+      + '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center">';
+    ['S','T','Q','Q','S','S','D'].forEach(s => html += '<div style="font-size:.62rem;color:#64748b">' + s + '</div>');
+    for (let i = (new Date(a, m-1, 1).getDay() + 6) % 7; i > 0; i--) html += '<div></div>';
+    for (let d = 1; d <= nd; d++) {
+      const k = ym + '-' + String(d).padStart(2, '0'), v = dias[k] || 0;
+      const borda = _hdiaSel === k ? '2px solid #fbbf24' : (k === HOJE ? '1px solid #94a3b8' : 'none');
+      html += '<div' + (v ? ' onclick="selHdia(\'' + k + '\')"' : '') + ' title="' + SEM[dt(k).getDay()] + ' ' + curto(k) + ': ' + unid(v) + '" style="' + cor(v, maxDia)
+        + ';outline:' + borda + ';border-radius:4px;height:36px;padding-top:3px;' + (v ? 'cursor:pointer' : '') + '"><div style="font-size:.58rem;line-height:1.2;opacity:.8">' + d
+        + '</div><div style="font-size:.78rem;line-height:1.2;font-weight:700">' + (v || '') + '</div></div>';
+    }
+    html += '</div></div>';
+  }
+  html += '</div><div style="font-size:.7rem;color:#94a3b8;margin-top:12px">Conta só reservas confirmadas feitas dentro do período escolhido no calendário do painel'
+    + (voo ? '; quem reservou antes desse período para o mesmo dia não aparece. Para ver a ocupação total de uma data, amplie o período.' : '.') + ' Contorno cinza = hoje.</div>';
+  el.innerHTML = html;
 }
 
 // ─── Meta Orgânico ────────────────────────────────────────────────────────────
